@@ -27,3 +27,5 @@
 "{BASE}/block/destroy_stage_8.png" = "./assets/destroy_stage_8.png"
 "{BASE}/block/destroy_stage_9.png" = "./assets/destroy_stage_9.png"
 "{BASE}/item/diamond.png" = "./assets/diamond.png"
+"{BASE}/block/furnace_front.png" = "./assets/furnace.png"
+"{BASE}/item/iron_ingot.png" = "./assets/iron_ingot.png"

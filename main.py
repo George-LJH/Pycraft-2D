@@ -34,7 +34,10 @@ BLOCK_COLORS = {
 13: (150, 115, 70), # Wood
 14: (130, 130, 130), # Stone
 15: (215, 215, 215), # Iron
-16: (80, 230, 240), # Diamond
+16: (80, 230, 240), # Diamond Ore
+17: (93, 236, 245), # Diamond
+18: (100, 100, 100), # Furnance
+19: (255, 255, 255), # Iron Ingot
 }
 ITEM_NAMES = {
     1: "Grass",
@@ -52,6 +55,9 @@ ITEM_NAMES = {
     14: "Stone Pickaxe",
     15: "Iron Pickaxe",
     16: "Diamond Pickaxe",
+    17: "Diamond",
+    18: "Furnace",
+    19: "Iron Ingot",
 }
 BASE_PATH = "assets/"
 TEXTURE_FILES = {
@@ -72,18 +78,27 @@ TEXTURE_FILES = {
     15: f"{BASE_PATH}iron_pickaxe.png",
     16: f"{BASE_PATH}diamond_pickaxe.png",
     17: f"{BASE_PATH}diamond.png",
+    18: f"{BASE_PATH}furnace.png",
+    19: f"{BASE_PATH}iron_ingot.png",
 }
 PASSED_TILES = {0, 5, 6}  # Air, Wood, Leaves
 UNBREAKABLE_BLOCKS = {0, 4}  # Bedrock
-NOT_PLACEABLE_BLOCKS = {8, 13, 14, 15, 16}  # Sticks, Pickaxes
+NOT_PLACEABLE_BLOCKS = {8, 13, 14, 15, 16, 17, 19}  # Sticks, Pickaxes, Diamonds, Iron Ingot
 RECIPES = [
+
+    # Crafting Table Optional
+
     (7, 4, {5: 1}, False),  # 1 Wood -> 4 Planks
     (8, 4, {7: 2}, False),  # 2 Planks -> 4 Sticks
     (12, 1, {7: 4}, False), # 4 Planks -> 1 Crafting Table
+
+    # Requires Crafting Table
+
     (13, 1, {7: 3, 8: 2}, True), # Wooden Pickaxe
     (14, 1, {3: 3, 8: 2}, True), # Stone Pickaxe
-    (15, 1, {10: 3, 8: 2}, True), # Iron Pickaxe
-    (16, 1, {11: 3, 8: 2}, True), # Diamond Pickaxe
+    (15, 1, {19: 3, 8: 2}, True), # Iron Pickaxe
+    (16, 1, {17: 3, 8: 2}, True), # Diamond Pickaxe
+    (18, 1, {3: 8}, True), # Furnace
 ]
 BLOCK_HARDNESS = {
     1: 0.4,  # Grass
@@ -96,6 +111,8 @@ BLOCK_HARDNESS = {
     9: 2.0,  # Coal
     10: 2.5, # Iron
     11: 3.5, # Diamond
+    18: 1.5, # Furnace
+    19: 1.5, # Iron Ingot
 }
 PICKAXE_SPEED = {
     13: 2.0,  # Wooden Pickaxe
@@ -108,6 +125,7 @@ MIN_PICKAXE_LEVEL = {
     9: 13,  # Coal requires Wooden Pickaxe
     10: 14, # Iron requires Stone Pickaxe
     11: 15, # Diamond requires Iron Pickaxe
+    18: 13, # Furnace requires Wooden Pickaxe 
 }
 TOOL_DURABILITY = {
     13: 59,  # Wooden Pickaxe
@@ -119,6 +137,16 @@ BLOCK_REPLACEMENT = {
     1: 2,  # Grass -> Dirt
     11: 17, # Diamond Ore -> Stone
 }
+SMELT_RECIPES = {
+    10: 19, # Iron Ore -> Iron Ingot
+}
+FUEL_VAL = {
+    9: 4.0,  # Coal
+    5: 1.5,  # Wood
+    7: 1.0,  # Planks
+    8: 0.5,  # Sticks
+}
+
 MAX_STACK = 64
 INV_SLOT = 36
 
@@ -234,6 +262,8 @@ def resetGame():
         "craftPage": 0,
         "miningTarget": None,
         "miningProgress": 0.0,
+        "furnaces": {},
+        "openFurnace": None,
     }
     for col in range(-25, 25):
         generateCol(state, col)
@@ -268,16 +298,17 @@ async def runGame():
     # Clock
     clock = pygame.time.Clock()
     tileTextures, slotTextures = {}, {}
-
-    for itemId, path in TEXTURE_FILES.items():
-        try:
-            img = pygame.image.load(path).convert_alpha()
-            if itemId == 6:
-                img.fill((60, 160, 40, 255), special_flags=pygame.BLEND_RGBA_MULT)
-            tileTextures[itemId] = pygame.transform.scale(img, (TILE_SIZE, TILE_SIZE))
-            slotTextures[itemId] = pygame.transform.scale(img, (36, 36))
-        except Exception:
-            pass
+    # True = Load Textures, False = Use Colors
+    if True:
+        for itemId, path in TEXTURE_FILES.items():
+            try:
+                img = pygame.image.load(path).convert_alpha()
+                if itemId == 6:
+                    img.fill((60, 160, 40, 255), special_flags=pygame.BLEND_RGBA_MULT)
+                tileTextures[itemId] = pygame.transform.scale(img, (TILE_SIZE, TILE_SIZE))
+                slotTextures[itemId] = pygame.transform.scale(img, (36, 36))
+            except Exception:
+                pass
     crackedTextures = []
     for i in range(10):
         try:
@@ -299,6 +330,7 @@ async def runGame():
                 if event.key == pygame.K_r:
                     state = resetGame()
                 elif event.key == pygame.K_e:
+                    state["openFurnace"] = None
                     state["craftPage"] = 0
                     if state["craftingOpen"] and state["heldItem"]:
                         addItem(state["inventory"], state["heldItem"]["id"], state["heldItem"]["count"])
@@ -355,6 +387,11 @@ async def runGame():
                         state["craftPage"] = 0
                         state["craftingOpen"] = True
                         state["usingTable"] = True
+                    elif clickedTile == 18:  # Furnace
+                        state["openFurnace"] = (tCol, tRow)
+                        state["craftingOpen"] = True
+                        state["usingTable"] = False
+                        state["furnaces"].setdefault((tCol, tRow), {"input": None, "fuel": None, "output": None, "burnTime": 0.0, "maxBurn": 1.0, "smeltTime": 0.0})
                     else:
                         slot = state["inventory"][state["selectedSlot"]]
                         newBlockRect = pygame.Rect(tCol * TILE_SIZE, tRow * TILE_SIZE, TILE_SIZE, TILE_SIZE)
